@@ -922,9 +922,36 @@ namespace
 
     plUInt8 dummyOutput[sizeof(plVec4)];
 
+    // The byte code lists its outputs one vector component at a time ("newPosition.x", "newPosition.y", ...), so an
+    // output of the node covers as many byte code outputs as its type has components. The compiler only gives an
+    // output a data offset when something reads it, which differs between the copies of the node, so an unread output
+    // still needs a dummy stream for each of its components.
+    auto byteCodeOutputs = userData.m_ByteCode.GetOutputs();
+    plUInt32 uiByteCodeOutput = 0;
+
+    // "newPosition.x" -> "newPosition". A scalar output has no component suffix and is returned unchanged.
+    auto GetOutputName = [&](plUInt32 uiIndex) -> plStringView
+    {
+      plStringView sName = byteCodeOutputs[uiIndex].m_sName.GetView();
+      const char* szDot = sName.FindSubString(".");
+      return szDot != nullptr ? plStringView(sName.GetStartPointer(), szDot) : sName;
+    };
+
     plHybridArray<plProcessingStream, 8> outputStreams;
     for (plUInt32 i = 0; i < node.m_NumOutputDataOffsets; ++i)
     {
+      plUInt32 uiNumComponents = 0;
+      if (uiByteCodeOutput < byteCodeOutputs.GetCount())
+      {
+        const plStringView sOutputName = GetOutputName(uiByteCodeOutput);
+
+        uiNumComponents = 1;
+        while (uiByteCodeOutput + uiNumComponents < byteCodeOutputs.GetCount() && GetOutputName(uiByteCodeOutput + uiNumComponents) == sOutputName)
+        {
+          ++uiNumComponents;
+        }
+      }
+
       auto dataOffset = node.GetOutputDataOffset(i);
       if (dataOffset.IsValid())
       {
@@ -937,9 +964,14 @@ namespace
       }
       else
       {
-        auto& outputStreamDesc = userData.m_ByteCode.GetOutputs()[i];
-        outputStreams.PushBack(plProcessingStream(sStream, plMakeArrayPtr(dummyOutput), outputStreamDesc.m_DataType));
+        for (plUInt32 c = 0; c < uiNumComponents; ++c)
+        {
+          auto& outputStreamDesc = byteCodeOutputs[uiByteCodeOutput + c];
+          outputStreams.PushBack(plProcessingStream(sStream, plMakeArrayPtr(dummyOutput), outputStreamDesc.m_DataType));
+        }
       }
+
+      uiByteCodeOutput += uiNumComponents;
     }
 
     if (pModule->GetSharedExpressionVM().Execute(userData.m_ByteCode, inputStreams, outputStreams, 1, plExpression::GlobalData(), plExpressionVM::Flags::ScalarizeStreams).Failed())
