@@ -207,13 +207,12 @@ namespace
       userData.m_pType = pType;
       userData.m_uiNumProperties = uiCount;
 
-      plHybridArray<const plAbstractProperty*, 32> properties;
-      userData.m_pType->GetAllProperties(properties);
+      const auto properties = userData.m_pType->GetAllProperties();
 
       for (plUInt32 i = 0; i < uiCount; ++i)
       {
         const plAbstractProperty* pProperty = nullptr;
-        PL_SUCCEED_OR_RETURN(NodeUserData_TypeAndProperty::ReadProperty(inout_stream, userData.m_pType, properties.GetArrayPtr(), pProperty));
+        PL_SUCCEED_OR_RETURN(NodeUserData_TypeAndProperty::ReadProperty(inout_stream, userData.m_pType, properties, pProperty));
         userData.m_Properties[i] = pProperty;
       }
 

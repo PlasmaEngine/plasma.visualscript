@@ -94,8 +94,7 @@ namespace
       ref_sTitle.ReplaceAll(sPlaceholder, "");
     }
 
-    plHybridArray<const plAbstractProperty*, 32> properties;
-    pNode->GetType()->GetAllProperties(properties);
+    const auto properties = pNode->GetType()->GetAllProperties();
 
     plStringBuilder sValue;
     for (const plAbstractProperty* pProperty : properties)
