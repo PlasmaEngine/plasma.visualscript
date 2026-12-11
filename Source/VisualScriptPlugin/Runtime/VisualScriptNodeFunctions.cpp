@@ -341,7 +341,7 @@ namespace
 
     const plUInt32 uiStartSlot = 4;
 
-    plUniquePtr<plMessage> pMessage = userData.m_pType->GetAllocator()->Allocate<plMessage>(plFrameAllocator::GetCurrentAllocator());
+    plAllocatorUniquePtr<plMessage> pMessage = userData.m_pType->GetAllocator()->Allocate<plMessage>(plFrameAllocator::GetCurrentAllocator());
     for (plUInt32 i = 0; i < userData.m_uiNumProperties; ++i)
     {
       auto pProp = userData.m_Properties[i];

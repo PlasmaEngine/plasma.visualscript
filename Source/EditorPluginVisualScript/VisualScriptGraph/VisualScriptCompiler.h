@@ -114,7 +114,7 @@ public:
   };
 
 #if PL_ENABLED(PL_PLATFORM_64BIT)
-  static_assert(sizeof(AstNode) == 256);
+  static_assert(sizeof(AstNode) == 264);
 #endif
 
 private:

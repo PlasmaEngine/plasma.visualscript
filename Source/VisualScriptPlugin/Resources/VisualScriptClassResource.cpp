@@ -101,28 +101,28 @@ plResourceLoadDesc plVisualScriptClassResource::UpdateContent(plStreamReader* pS
 
     if (functionType == plVisualScriptNodeDescription::Type::EntryCall)
     {
-      plUniquePtr<plVisualScriptFunctionProperty> pFunctionProperty = PL_SCRIPT_NEW(plVisualScriptFunctionProperty, sFunctionName, pDesc);
+      plAllocatorUniquePtr<plVisualScriptFunctionProperty> pFunctionProperty = PL_SCRIPT_NEW(plVisualScriptFunctionProperty, sFunctionName, pDesc);
       functions.PushBack(std::move(pFunctionProperty));
     }
     else if (functionType == plVisualScriptNodeDescription::Type::EntryCall_Coroutine)
     {
-      plUniquePtr<plVisualScriptCoroutineAllocator> pCoroutineAllocator = PL_SCRIPT_NEW(plVisualScriptCoroutineAllocator, pDesc);
+      plAllocatorUniquePtr<plVisualScriptCoroutineAllocator> pCoroutineAllocator = PL_SCRIPT_NEW(plVisualScriptCoroutineAllocator, pDesc);
       auto pCoroutineType = CreateScriptCoroutineType(sScriptClassName, sFunctionName, std::move(pCoroutineAllocator));
-      plUniquePtr<plScriptCoroutineFunctionProperty> pFunctionProperty = PL_SCRIPT_NEW(plScriptCoroutineFunctionProperty, sFunctionName, pCoroutineType, coroutineCreationMode);
+      plAllocatorUniquePtr<plScriptCoroutineFunctionProperty> pFunctionProperty = PL_SCRIPT_NEW(plScriptCoroutineFunctionProperty, sFunctionName, pCoroutineType, coroutineCreationMode);
       functions.PushBack(std::move(pFunctionProperty));
     }
     else if (functionType == plVisualScriptNodeDescription::Type::MessageHandler)
     {
       auto desc = pDesc->GetMessageDesc();
-      plUniquePtr<plVisualScriptMessageHandler> pMessageHandler = PL_SCRIPT_NEW(plVisualScriptMessageHandler, desc, pDesc);
+      plAllocatorUniquePtr<plVisualScriptMessageHandler> pMessageHandler = PL_SCRIPT_NEW(plVisualScriptMessageHandler, desc, pDesc);
       messageHandlers.PushBack(std::move(pMessageHandler));
     }
     else if (functionType == plVisualScriptNodeDescription::Type::MessageHandler_Coroutine)
     {
       auto desc = pDesc->GetMessageDesc();
-      plUniquePtr<plVisualScriptCoroutineAllocator> pCoroutineAllocator = PL_SCRIPT_NEW(plVisualScriptCoroutineAllocator, pDesc);
+      plAllocatorUniquePtr<plVisualScriptCoroutineAllocator> pCoroutineAllocator = PL_SCRIPT_NEW(plVisualScriptCoroutineAllocator, pDesc);
       auto pCoroutineType = CreateScriptCoroutineType(sScriptClassName, sFunctionName, std::move(pCoroutineAllocator));
-      plUniquePtr<plScriptCoroutineMessageHandler> pMessageHandler = PL_SCRIPT_NEW(plScriptCoroutineMessageHandler, sFunctionName, desc, pCoroutineType, coroutineCreationMode);
+      plAllocatorUniquePtr<plScriptCoroutineMessageHandler> pMessageHandler = PL_SCRIPT_NEW(plScriptCoroutineMessageHandler, sFunctionName, desc, pCoroutineType, coroutineCreationMode);
       messageHandlers.PushBack(std::move(pMessageHandler));
     }
     else if (plVisualScriptNodeDescription::Type::IsFunctionEntry(functionType))
@@ -149,7 +149,7 @@ void plVisualScriptClassResource::UpdateMemoryUsage(MemoryUsage& out_NewMemoryUs
   out_NewMemoryUsage.m_uiMemoryGPU = 0;
 }
 
-plUniquePtr<plScriptInstance> plVisualScriptClassResource::Instantiate(plReflectedClass& inout_owner, plWorld* pWorld) const
+plAllocatorUniquePtr<plScriptInstance> plVisualScriptClassResource::Instantiate(plReflectedClass& inout_owner, plWorld* pWorld) const
 {
   return PL_SCRIPT_NEW(plVisualScriptInstance, inout_owner, pWorld, m_Module.m_pConstantDataStorage, m_Module.m_pInstanceDataDesc, m_Module.m_pInstanceDataMapping);
 }

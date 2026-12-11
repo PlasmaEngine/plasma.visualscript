@@ -21,7 +21,7 @@ private:
   virtual plResourceLoadDesc UpdateContent(plStreamReader* pStream) override;
   virtual void UpdateMemoryUsage(MemoryUsage& out_NewMemoryUsage) override;
 
-  virtual plUniquePtr<plScriptInstance> Instantiate(plReflectedClass& inout_owner, plWorld* pWorld) const override;
+  virtual plAllocatorUniquePtr<plScriptInstance> Instantiate(plReflectedClass& inout_owner, plWorld* pWorld) const override;
 
   /// Owns every graph description, the constant/instance data and the referenced libraries. Function properties and message handlers share the descriptions.
   plVisualScriptModuleData m_Module;
