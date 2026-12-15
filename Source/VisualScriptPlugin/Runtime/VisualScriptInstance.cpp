@@ -29,8 +29,55 @@ void plVisualScriptInstance::SetInstanceVariable(const plHashedString& sName, co
   if (m_pInstanceDataMapping->m_Content.TryGetValue(sName, pInstanceData) == false)
     return;
 
+  const auto scriptType = pInstanceData->m_DataOffset.GetType();
+  if (scriptType == plVisualScriptDataType::Variant)
+  {
+    m_InstanceDataStorage.SetDataFromVariant(pInstanceData->m_DataOffset, value, 0);
+    return;
+  }
+
+  if (scriptType == plVisualScriptDataType::GameObject)
+  {
+    if (!value.IsValid())
+    {
+      m_InstanceDataStorage.SetDataFromVariant(pInstanceData->m_DataOffset, plGameObjectHandle(), 0);
+      return;
+    }
+    if (value.IsA<plGameObjectHandle>())
+    {
+      m_InstanceDataStorage.SetDataFromVariant(pInstanceData->m_DataOffset, value, 0);
+      return;
+    }
+    if (value.IsA<plGameObject*>())
+    {
+      plGameObject* pObj = value.Get<plGameObject*>();
+      m_InstanceDataStorage.SetDataFromVariant(pInstanceData->m_DataOffset, pObj != nullptr ? pObj->GetHandle() : plGameObjectHandle(), 0);
+      return;
+    }
+  }
+
+  if (scriptType == plVisualScriptDataType::Component)
+  {
+    if (!value.IsValid())
+    {
+      m_InstanceDataStorage.SetDataFromVariant(pInstanceData->m_DataOffset, plComponentHandle(), 0);
+      return;
+    }
+    if (value.IsA<plComponentHandle>())
+    {
+      m_InstanceDataStorage.SetDataFromVariant(pInstanceData->m_DataOffset, value, 0);
+      return;
+    }
+    if (value.IsA<plComponent*>())
+    {
+      plComponent* pComp = value.Get<plComponent*>();
+      m_InstanceDataStorage.SetDataFromVariant(pInstanceData->m_DataOffset, pComp != nullptr ? pComp->GetHandle() : plComponentHandle(), 0);
+      return;
+    }
+  }
+
   plResult conversionStatus = PL_FAILURE;
-  plVariantType::Enum targetType = plVisualScriptDataType::GetVariantType(pInstanceData->m_DataOffset.GetType());
+  plVariantType::Enum targetType = plVisualScriptDataType::GetVariantType(scriptType);
 
   plVariant convertedValue = value.ConvertTo(targetType, &conversionStatus);
   if (conversionStatus.Failed())

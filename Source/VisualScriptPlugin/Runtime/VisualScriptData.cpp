@@ -1,6 +1,7 @@
 #include <VisualScriptPlugin/VisualScriptPluginPCH.h>
 
 #include <Core/Scripting/ScriptCoroutine.h>
+#include <Core/World/World.h>
 #include <VisualScriptPlugin/Runtime/VisualScriptData.h>
 
 namespace
@@ -341,6 +342,9 @@ plResult plVisualScriptDataStorage::Deserialize(plStreamReader& inout_stream, pl
 
 plTypedPointer plVisualScriptDataStorage::GetPointerData(DataOffset dataOffset, plUInt32 uiExecutionCounter) const
 {
+  if (dataOffset.IsValid() == false)
+    return plTypedPointer(nullptr, nullptr);
+
   m_pDesc->CheckOffset(dataOffset, nullptr);
   auto pData = m_Storage.GetPtr() + dataOffset.m_uiByteOffset;
 
@@ -359,6 +363,35 @@ plTypedPointer plVisualScriptDataStorage::GetPointerData(DataOffset dataOffset, 
   {
     return *reinterpret_cast<const plTypedPointer*>(pData);
   }
+  else if (dataOffset.m_uiType == plVisualScriptDataType::Variant)
+  {
+    const plVariant& v = *reinterpret_cast<const plVariant*>(pData);
+    if (v.IsA<plTypedPointer>())
+    {
+      return v.Get<plTypedPointer>();
+    }
+    if (v.IsA<plGameObjectHandle>())
+    {
+      plGameObjectHandle hObj = v.Get<plGameObjectHandle>();
+      plGameObject* pObj = nullptr;
+      if (plWorld* pWorld = plWorld::GetWorld(hObj))
+      {
+        PL_IGNORE_UNUSED(pWorld->TryGetObject(hObj, pObj));
+      }
+      return plTypedPointer(pObj, plGetStaticRTTI<plGameObject>());
+    }
+    if (v.IsA<plComponentHandle>())
+    {
+      plComponentHandle hComp = v.Get<plComponentHandle>();
+      plComponent* pComp = nullptr;
+      if (plWorld* pWorld = plWorld::GetWorld(hComp))
+      {
+        PL_IGNORE_UNUSED(pWorld->TryGetComponent(hComp, pComp));
+      }
+      return plTypedPointer(pComp, pComp != nullptr ? pComp->GetDynamicRTTI() : nullptr);
+    }
+    return plTypedPointer(nullptr, nullptr);
+  }
 
   plTypedPointer t;
   t.m_pObject = const_cast<plUInt8*>(pData);
@@ -368,16 +401,17 @@ plTypedPointer plVisualScriptDataStorage::GetPointerData(DataOffset dataOffset, 
 
 plVariant plVisualScriptDataStorage::GetDataAsVariant(DataOffset dataOffset, const plRTTI* pExpectedType, plUInt32 uiExecutionCounter) const
 {
+  if (dataOffset.IsValid() == false)
+    return plVariant();
+
   auto scriptDataType = dataOffset.GetType();
 
-#if PL_ENABLED(PL_COMPILE_FOR_DEBUG)
-  // pExpectedType == nullptr means that the caller expects an plVariant so we decide solely based on the scriptDataType.
-  // We set the pExpectedType to the equivalent of the scriptDataType here so we don't need to check for pExpectedType == nullptr in all the asserts below.
+  // pExpectedType == nullptr or plVariant means that the caller expects an plVariant so we decide solely based on the scriptDataType.
+  // We set the pExpectedType to the equivalent of the scriptDataType here so we don't need to check for it in every case below.
   if (pExpectedType == nullptr || pExpectedType == plGetStaticRTTI<plVariant>())
   {
     pExpectedType = plVisualScriptDataType::GetRtti(scriptDataType);
   }
-#endif
 
   switch (scriptDataType)
   {
@@ -456,6 +490,16 @@ plVariant plVisualScriptDataStorage::GetDataAsVariant(DataOffset dataOffset, con
       {
         return plVariant(GetData<plString>(dataOffset).GetView(), false);
       }
+      else if (pExpectedType == plGetStaticRTTI<plHashedString>())
+      {
+        plHashedString s;
+        s.Assign(GetData<plString>(dataOffset));
+        return s;
+      }
+      else if (pExpectedType == plGetStaticRTTI<plTempHashedString>())
+      {
+        return plTempHashedString(GetData<plString>(dataOffset));
+      }
       PL_ASSERT_NOT_IMPLEMENTED;
 
     case plVisualScriptDataType::HashedString:
@@ -466,6 +510,14 @@ plVariant plVisualScriptDataStorage::GetDataAsVariant(DataOffset dataOffset, con
       else if (pExpectedType == plGetStaticRTTI<plTempHashedString>())
       {
         return plTempHashedString(GetData<plHashedString>(dataOffset));
+      }
+      else if (pExpectedType == plGetStaticRTTI<plString>() || pExpectedType == plGetStaticRTTI<const char*>())
+      {
+        return GetData<plHashedString>(dataOffset).GetString();
+      }
+      else if (pExpectedType == plGetStaticRTTI<plStringView>())
+      {
+        return plVariant(GetData<plHashedString>(dataOffset).GetView(), false);
       }
       PL_ASSERT_NOT_IMPLEMENTED;
 
@@ -592,25 +644,61 @@ void plVisualScriptDataStorage::SetDataFromVariant(DataOffset dataOffset, const 
       {
         SetData(dataOffset, plString(value.Get<plStringView>()));
       }
-      else
+      else if (value.IsA<plHashedString>())
+      {
+        SetData(dataOffset, value.Get<plHashedString>().GetString());
+      }
+      else if (value.IsA<plString>())
       {
         SetData(dataOffset, value.Get<plString>());
       }
+      else
+      {
+        SetData(dataOffset, value.ConvertTo<plString>());
+      }
       break;
     case plVisualScriptDataType::HashedString:
-      if (value.IsA<plTempHashedString>())
+      if (value.IsA<plHashedString>())
+      {
+        SetData(dataOffset, value.Get<plHashedString>());
+      }
+      else if (value.IsA<plString>())
+      {
+        plHashedString s;
+        s.Assign(value.Get<plString>());
+        SetData(dataOffset, s);
+      }
+      else if (value.IsA<plStringView>())
+      {
+        plHashedString s;
+        s.Assign(value.Get<plStringView>());
+        SetData(dataOffset, s);
+      }
+      else if (value.IsA<plTempHashedString>())
       {
         PL_ASSERT_NOT_IMPLEMENTED;
       }
       else
       {
-        SetData(dataOffset, value.Get<plHashedString>());
+        plHashedString s;
+        s.Assign(value.ConvertTo<plString>());
+        SetData(dataOffset, s);
       }
       break;
     case plVisualScriptDataType::GameObject:
-      if (value.IsA<plGameObjectHandle>())
+      if (!value.IsValid())
+      {
+        SetData(dataOffset, plGameObjectHandle());
+      }
+      else if (value.IsA<plGameObjectHandle>())
       {
         SetData(dataOffset, value.Get<plGameObjectHandle>());
+      }
+      else if (value.IsA<plTypedPointer>())
+      {
+        plTypedPointer tp = value.Get<plTypedPointer>();
+        plGameObject* pObj = (tp.m_pType != nullptr && tp.m_pType->IsDerivedFrom<plGameObject>()) ? static_cast<plGameObject*>(tp.m_pObject) : nullptr;
+        SetPointerData(dataOffset, pObj, plGetStaticRTTI<plGameObject>(), uiExecutionCounter);
       }
       else
       {
@@ -618,9 +706,19 @@ void plVisualScriptDataStorage::SetDataFromVariant(DataOffset dataOffset, const 
       }
       break;
     case plVisualScriptDataType::Component:
-      if (value.IsA<plComponentHandle>())
+      if (!value.IsValid())
+      {
+        SetData(dataOffset, plComponentHandle());
+      }
+      else if (value.IsA<plComponentHandle>())
       {
         SetData(dataOffset, value.Get<plComponentHandle>());
+      }
+      else if (value.IsA<plTypedPointer>())
+      {
+        plTypedPointer tp = value.Get<plTypedPointer>();
+        plComponent* pComp = (tp.m_pType != nullptr && tp.m_pType->IsDerivedFrom<plComponent>()) ? static_cast<plComponent*>(tp.m_pObject) : nullptr;
+        SetPointerData(dataOffset, pComp, plGetStaticRTTI<plComponent>(), uiExecutionCounter);
       }
       else
       {
@@ -629,7 +727,7 @@ void plVisualScriptDataStorage::SetDataFromVariant(DataOffset dataOffset, const 
       break;
     case plVisualScriptDataType::TypedPointer:
     {
-      plTypedPointer typedPtr = value.Get<plTypedPointer>();
+      plTypedPointer typedPtr = value.IsA<plTypedPointer>() ? value.Get<plTypedPointer>() : plTypedPointer(nullptr, nullptr);
       SetPointerData(dataOffset, typedPtr.m_pObject, typedPtr.m_pType, uiExecutionCounter);
     }
     break;

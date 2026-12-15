@@ -388,6 +388,9 @@ namespace
     &FillUserData_Builtin_CallLibrary,               // Builtin_CallLibrary,
     nullptr,                                         // Builtin_Return,
 
+    nullptr,                                         // Builtin_Sequence,
+    nullptr,                                         // Builtin_ReturnImplicit,
+
     nullptr,                                         // Builtin_Reroute,
     nullptr,                                         // Builtin_PortalIn,
     nullptr,                                         // Builtin_PortalOut,
@@ -1814,7 +1817,7 @@ plResult plVisualScriptCompiler::InsertImplicitReturn(AstNode* pEntryAstNode, co
   plResult r = TraverseAstDepthFirst(pEntryAstNode,
     [&](AstNode*& pAstNode)
     {
-      if (pAstNode->m_Type == plVisualScriptNodeDescription::Type::Builtin_Return || pAstNode->m_Type == plVisualScriptNodeDescription::Type::Builtin_Jump)
+      if (pAstNode->m_Type == plVisualScriptNodeDescription::Type::Builtin_Return || pAstNode->m_Type == plVisualScriptNodeDescription::Type::Builtin_ReturnImplicit || pAstNode->m_Type == plVisualScriptNodeDescription::Type::Builtin_Jump)
         return VisitorResult::Continue;
 
       plHybridArray<const plVisualScriptPin*, 8> execPins;
@@ -1842,7 +1845,8 @@ plResult plVisualScriptCompiler::InsertImplicitReturn(AstNode* pEntryAstNode, co
   if (dangling.IsEmpty())
     return PL_SUCCESS;
 
-  auto& returnNode = CreateAstNode(plVisualScriptNodeDescription::Type::Builtin_Return);
+  // where an output of a Sequence ends, the runtime goes on with the next output instead of returning
+  auto& returnNode = CreateAstNode(plVisualScriptNodeDescription::Type::Builtin_ReturnImplicit);
   for (auto outputType : outputTypes)
   {
     const plVisualScriptDataType::Enum dataType = outputType;
