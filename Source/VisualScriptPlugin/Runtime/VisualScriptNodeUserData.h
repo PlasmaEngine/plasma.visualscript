@@ -456,13 +456,10 @@ namespace
 
   //////////////////////////////////////////////////////////////////////////
 
-  struct NodeUserData_StartCoroutine : public NodeUserData_Type
+  struct NodeUserData_StartCoroutine
   {
+    plUInt64 m_uiTypeNameHash = 0;
     plEnum<plScriptCoroutineCreationMode> m_CreationMode;
-
-#if PL_ENABLED(PL_PLATFORM_32BIT)
-    plUInt32 m_uiPadding;
-#endif
 
     static plResult Serialize(const plVisualScriptNodeDescription& nodeDesc, plStreamWriter& inout_stream, plUInt32& out_uiSize, plUInt32& out_uiAlignment)
     {
@@ -479,7 +476,10 @@ namespace
     static plResult Deserialize(plVisualScriptGraphDescription::Node& ref_node, plStreamReader& inout_stream, plUInt8*& inout_pAdditionalData)
     {
       auto& userData = ref_node.InitUserData<NodeUserData_StartCoroutine>(inout_pAdditionalData);
-      PL_SUCCEED_OR_RETURN(ReadType(inout_stream, userData.m_pType));
+      // Script-defined coroutine types are registered only after all function graphs have been read.
+      plStringBuilder sTypeName;
+      inout_stream >> sTypeName;
+      userData.m_uiTypeNameHash = plHashingUtils::StringHash(sTypeName);
 
       inout_stream >> userData.m_CreationMode;
 
@@ -706,6 +706,9 @@ namespace
       &NodeUserData_Call::Deserialize,
       &NodeUserData_Call::ToString},           // Builtin_CallLibrary,
     {},                                        // Builtin_Return,
+
+    {},                                        // Builtin_Sequence,
+    {},                                        // Builtin_ReturnImplicit,
 
     {},                                        // Builtin_Reroute,
     {},                                        // Builtin_PortalIn,

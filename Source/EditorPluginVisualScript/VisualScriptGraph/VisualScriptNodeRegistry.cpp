@@ -543,11 +543,10 @@ void plVisualScriptNodeRegistry::UpdateNodeType(const plRTTI* pRtti, bool bForce
           // Setter
           {
             sPropertyNodeTypeName.Set("Set", pProperty->m_sNativeName);
-            auto it = m_PropertyNodeTypeNames.Insert(sPropertyNodeTypeName);
 
             auto& nodeTemplate = m_NodeCreationTemplates.ExpandAndGetRef();
             nodeTemplate.m_pType = m_pSetPropertyType;
-            nodeTemplate.m_sTypeName = it.Key();
+            nodeTemplate.m_sTypeName.Assign(sPropertyNodeTypeName);
             nodeTemplate.m_sCategory = sCategoryHashed;
             nodeTemplate.m_uiPropertyValuesStart = uiStart;
             nodeTemplate.m_uiPropertyValuesCount = 3;
@@ -556,11 +555,10 @@ void plVisualScriptNodeRegistry::UpdateNodeType(const plRTTI* pRtti, bool bForce
           // Getter
           {
             sPropertyNodeTypeName.Set("Get", pProperty->m_sNativeName);
-            auto it = m_PropertyNodeTypeNames.Insert(sPropertyNodeTypeName);
 
             auto& nodeTemplate = m_NodeCreationTemplates.ExpandAndGetRef();
             nodeTemplate.m_pType = m_pGetPropertyType;
-            nodeTemplate.m_sTypeName = it.Key();
+            nodeTemplate.m_sTypeName.Assign(sPropertyNodeTypeName);
             nodeTemplate.m_sCategory = sCategoryHashed;
             nodeTemplate.m_uiPropertyValuesStart = uiStart;
             nodeTemplate.m_uiPropertyValuesCount = 2;
@@ -800,6 +798,31 @@ void plVisualScriptNodeRegistry::CreateBuiltinTypes()
     nodeDesc.AddOutputExecutionPin("False");
 
     AddInputDataPin<bool>(typeDesc, nodeDesc, "Condition");
+
+    RegisterNodeType(typeDesc, std::move(nodeDesc), sLogicCategory);
+  }
+
+  // Builtin_Sequence: Then[0] runs to the end of its flow, then Then[1], and so on
+  {
+    FillDesc(typeDesc, "Builtin_Sequence", logicColor);
+
+    plHashedString sCount = plMakeHashedString("Count");
+    {
+      auto& propDesc = typeDesc.m_Properties.ExpandAndGetRef();
+      propDesc.m_Category = plPropertyCategory::Member;
+      propDesc.m_sName = sCount.GetView();
+      propDesc.m_sType = plGetStaticRTTI<plUInt32>()->GetTypeName();
+      propDesc.m_Flags = plPropertyFlags::StandardType;
+
+      propDesc.m_Attributes.PushBack(PL_DEFAULT_NEW(plNoTemporaryTransactionsAttribute));
+      propDesc.m_Attributes.PushBack(PL_DEFAULT_NEW(plDefaultValueAttribute, 2));
+      propDesc.m_Attributes.PushBack(PL_DEFAULT_NEW(plClampValueAttribute, 1, 16));
+    }
+
+    NodeDesc nodeDesc;
+    nodeDesc.m_Type = plVisualScriptNodeDescription::Type::Builtin_Sequence;
+    nodeDesc.AddInputExecutionPin("");
+    nodeDesc.AddOutputExecutionPin("Then", sCount);
 
     RegisterNodeType(typeDesc, std::move(nodeDesc), sLogicCategory);
   }

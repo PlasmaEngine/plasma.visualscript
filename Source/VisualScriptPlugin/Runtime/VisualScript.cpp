@@ -100,6 +100,9 @@ namespace
     "Builtin_CallLibrary",
     "Builtin_Return",
 
+    "Builtin_Sequence",
+    "Builtin_ReturnImplicit",
+
     "Builtin_Reroute",
     "Builtin_PortalIn",
     "Builtin_PortalOut",
@@ -369,6 +372,7 @@ void plVisualScriptExecutionContext::Initialize(plVisualScriptInstance& inout_in
   m_pInstance = &inout_instance;
   m_pCurrentDesc = m_pDesc.Borrow();
   m_ReturnValues.Clear();
+  m_PendingSequences.Clear();
 
   m_DataStorage[DataOffset::Source::Instance] = inout_instance.GetInstanceDataStorage();
   m_DataStorage[DataOffset::Source::Constant] = inout_instance.GetConstantDataStorage();
@@ -422,6 +426,56 @@ void plVisualScriptExecutionContext::Deinitialize()
 
   UnwindCallStack();
   StopCurrentCoroutine();
+  m_PendingSequences.Clear();
+}
+
+plVisualScriptExecutionContext::ExecResult plVisualScriptExecutionContext::StartSequence(const plVisualScriptGraphDescription::Node& sequenceNode)
+{
+  if (sequenceNode.m_NumExecutionIndices > 1)
+  {
+    PendingSequence& pending = m_PendingSequences.ExpandAndGetRef();
+    pending.m_pDesc = m_pCurrentDesc;
+    pending.m_uiNodeIndex = m_uiCurrentNode;
+    pending.m_uiNextOutput = 1;
+    pending.m_uiCallDepth = m_CallStack.GetCount();
+  }
+
+  return ExecResult::RunNext(0);
+}
+
+bool plVisualScriptExecutionContext::ContinueSequence()
+{
+  while (m_PendingSequences.IsEmpty() == false)
+  {
+    PendingSequence& pending = m_PendingSequences.PeekBack();
+    if (pending.m_uiCallDepth != m_CallStack.GetCount() || pending.m_pDesc != m_pCurrentDesc)
+      return false;
+
+    const plVisualScriptGraphDescription::Node* pSequenceNode = m_pCurrentDesc->GetNode(pending.m_uiNodeIndex);
+    const plUInt32 uiOutput = pending.m_uiNextOutput++;
+    if (pending.m_uiNextOutput >= pSequenceNode->m_NumExecutionIndices)
+    {
+      m_PendingSequences.PopBack();
+    }
+
+    // an output that is not connected ends at once: the next one follows
+    const plUInt32 uiNext = pSequenceNode->GetExecutionIndex(uiOutput);
+    if (m_pCurrentDesc->GetNode(uiNext) != nullptr)
+    {
+      m_uiCurrentNode = uiNext;
+      return true;
+    }
+  }
+
+  return false;
+}
+
+void plVisualScriptExecutionContext::DropSequencesOfFrame()
+{
+  while (m_PendingSequences.IsEmpty() == false && m_PendingSequences.PeekBack().m_uiCallDepth == m_CallStack.GetCount())
+  {
+    m_PendingSequences.PopBack();
+  }
 }
 
 plVisualScriptExecutionContext::ExecResult plVisualScriptExecutionContext::PushFrame(const plVisualScriptGraphDescription* pCalleeDesc, plVisualScriptDataStorage* pCalleeConstants, const plVisualScriptGraphDescription::Node& callNode)
@@ -631,6 +685,12 @@ plVisualScriptExecutionContext::ExecResult plVisualScriptExecutionContext::Execu
     m_pCurrentCoroutine = nullptr;
 
     pNode = m_pCurrentDesc->GetNode(m_uiCurrentNode);
+
+    // the flow ended: the next output of a Sequence that is still pending runs
+    if (pNode == nullptr && ContinueSequence())
+    {
+      pNode = m_pCurrentDesc->GetNode(m_uiCurrentNode);
+    }
 
     if (pNode == nullptr && m_CallStack.IsEmpty() == false)
     {

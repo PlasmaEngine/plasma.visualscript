@@ -260,6 +260,9 @@ namespace
   static ExecResult NodeFunction_InplaceCoroutine(plVisualScriptExecutionContext& inout_context, const plVisualScriptGraphDescription::Node& node)
   {
     plScriptCoroutine* pCoroutine = inout_context.GetCurrentCoroutine();
+    // A new wait starts now. Only a resumed coroutine can consume the preceding frame's
+    // elapsed time, otherwise a short wait in a loop can complete repeatedly in one frame.
+    const plTime elapsed = pCoroutine != nullptr ? inout_context.GetDeltaTimeSinceLastExecution() : plTime::MakeZero();
     if (pCoroutine == nullptr)
     {
       auto pModule = GetScriptModule(inout_context);
@@ -283,7 +286,7 @@ namespace
       inout_context.SetCurrentCoroutine(pCoroutine);
     }
 
-    auto result = pCoroutine->Update(inout_context.GetDeltaTimeSinceLastExecution());
+    auto result = pCoroutine->Update(elapsed);
     if (result.m_State == plScriptCoroutine::Result::State::Running)
     {
       return ExecResult::ContinueLater(result.m_MaxDelay);
@@ -427,12 +430,14 @@ namespace
     if constexpr (std::is_same_v<T, plGameObjectHandle>)
     {
       plTypedPointer ptr = inout_context.GetPointerData(node.GetInputDataOffset(0));
-      inout_context.SetPointerData(node.GetOutputDataOffset(0), static_cast<plGameObject*>(ptr.m_pObject), plGetStaticRTTI<plGameObject>());
+      plGameObject* pObj = (ptr.m_pType != nullptr && ptr.m_pType->IsDerivedFrom<plGameObject>()) ? static_cast<plGameObject*>(ptr.m_pObject) : nullptr;
+      inout_context.SetPointerData(node.GetOutputDataOffset(0), pObj, plGetStaticRTTI<plGameObject>());
     }
     else if constexpr (std::is_same_v<T, plComponentHandle>)
     {
       plTypedPointer ptr = inout_context.GetPointerData(node.GetInputDataOffset(0));
-      inout_context.SetPointerData(node.GetOutputDataOffset(0), static_cast<plComponent*>(ptr.m_pObject), plGetStaticRTTI<plComponent>());
+      plComponent* pComp = (ptr.m_pType != nullptr && ptr.m_pType->IsDerivedFrom<plComponent>()) ? static_cast<plComponent*>(ptr.m_pObject) : nullptr;
+      inout_context.SetPointerData(node.GetOutputDataOffset(0), pComp, plGetStaticRTTI<plComponent>());
     }
     else if constexpr (std::is_same_v<T, plTypedPointer>)
     {
@@ -693,20 +698,23 @@ namespace
   template <typename T>
   static ExecResult NodeFunction_Builtin_Select(plVisualScriptExecutionContext& inout_context, const plVisualScriptGraphDescription::Node& node)
   {
-    bool bCondition = inout_context.GetData<bool>(node.GetInputDataOffset(0));
+    const bool bCondition = inout_context.GetData<bool>(node.GetInputDataOffset(0));
+    const auto input = node.GetInputDataOffset(bCondition ? 1 : 2);
+    const auto output = node.GetOutputDataOffset(0);
 
+    // Unconnected object pins represent null and have no backing storage.
     if constexpr (std::is_same_v<T, plTypedPointer>)
     {
-      plTypedPointer a = inout_context.GetPointerData(node.GetInputDataOffset(1));
-      plTypedPointer b = inout_context.GetPointerData(node.GetInputDataOffset(2));
-      plTypedPointer res = bCondition ? a : b;
-      inout_context.SetPointerData(node.GetOutputDataOffset(0), res.m_pObject, res.m_pType);
+      const plTypedPointer value = input.IsValid() ? inout_context.GetPointerData(input) : plTypedPointer{};
+      inout_context.SetPointerData(output, value.m_pObject, value.m_pType);
+    }
+    else if constexpr (std::is_same_v<T, plGameObjectHandle> || std::is_same_v<T, plComponentHandle>)
+    {
+      inout_context.SetData(output, input.IsValid() ? inout_context.GetData<T>(input) : T{});
     }
     else
     {
-      const T& a = inout_context.GetData<T>(node.GetInputDataOffset(1));
-      const T& b = inout_context.GetData<T>(node.GetInputDataOffset(2));
-      inout_context.SetData(node.GetOutputDataOffset(0), bCondition ? a : b);
+      inout_context.SetData(output, inout_context.GetData<T>(input));
     }
     return ExecResult::RunNext(0);
   }
@@ -1041,6 +1049,11 @@ namespace
                        std::is_same_v<T, double>)
     {
       res = static_cast<NumberType>(inout_context.GetData<T>(dataOffset));
+    }
+    else if constexpr (std::is_same_v<T, plTime>)
+    {
+      // in seconds, like a time pin's value in the editor
+      res = static_cast<NumberType>(inout_context.GetData<plTime>(dataOffset).GetSeconds());
     }
     else if constexpr (std::is_same_v<T, plVariant>)
     {
@@ -1424,10 +1437,17 @@ namespace
       return ExecResult::Error();
 
     auto& userData = node.GetUserData<NodeUserData_StartCoroutine>();
+    const plRTTI* pType = plRTTI::FindTypeByNameHash(userData.m_uiTypeNameHash);
+    if (pType == nullptr || !pType->IsDerivedFrom<plScriptCoroutine>())
+    {
+      plLog::Error("Unregistered visual script coroutine type with hash '{}'", userData.m_uiTypeNameHash);
+      return ExecResult::Error();
+    }
+
     plString sName = inout_context.GetData<plString>(node.GetInputDataOffset(0));
 
     plScriptCoroutine* pCoroutine = nullptr;
-    auto hCoroutine = pModule->CreateCoroutine(userData.m_pType, sName, inout_context.GetInstance(), userData.m_CreationMode, pCoroutine);
+    auto hCoroutine = pModule->CreateCoroutine(pType, sName, inout_context.GetInstance(), userData.m_CreationMode, pCoroutine);
     pModule->StartCoroutine(hCoroutine, plArrayPtr<plVariant>());
 
     inout_context.SetData(node.GetOutputDataOffset(0), hCoroutine);
@@ -1442,8 +1462,10 @@ namespace
     if (pModule == nullptr)
       return ExecResult::Error();
 
-    auto hCoroutine = inout_context.GetData<plScriptCoroutineHandle>(node.GetInputDataOffset(0));
-    if (pModule->IsCoroutineFinished(hCoroutine) == false)
+    // Stopping by name leaves the optional handle pin disconnected.
+    const auto handleOffset = node.GetInputDataOffset(0);
+    const auto hCoroutine = handleOffset.IsValid() ? inout_context.GetData<plScriptCoroutineHandle>(handleOffset) : plScriptCoroutineHandle();
+    if (!hCoroutine.IsInvalidated() && !pModule->IsCoroutineFinished(hCoroutine))
     {
       pModule->StopAndDeleteCoroutine(hCoroutine);
     }
@@ -1536,6 +1558,22 @@ namespace
 
   static ExecResult NodeFunction_Builtin_Return(plVisualScriptExecutionContext& inout_context, const plVisualScriptGraphDescription::Node& node)
   {
+    // a return node leaves the function, also from inside a Sequence
+    inout_context.DropSequencesOfFrame();
+    return inout_context.PopFrame(&node);
+  }
+
+  static ExecResult NodeFunction_Builtin_Sequence(plVisualScriptExecutionContext& inout_context, const plVisualScriptGraphDescription::Node& node)
+  {
+    return inout_context.StartSequence(node);
+  }
+
+  static ExecResult NodeFunction_Builtin_ReturnImplicit(plVisualScriptExecutionContext& inout_context, const plVisualScriptGraphDescription::Node& node)
+  {
+    // the end of one output of a Sequence is not the end of the function
+    if (inout_context.ContinueSequence())
+      return ExecResult::FrameChanged();
+
     return inout_context.PopFrame(&node);
   }
 
@@ -1632,6 +1670,9 @@ namespace
     {&NodeFunction_Builtin_Call},                              // Builtin_Call,
     {&NodeFunction_Builtin_Call},                              // Builtin_CallLibrary,
     {&NodeFunction_Builtin_Return},                            // Builtin_Return,
+
+    {&NodeFunction_Builtin_Sequence},                          // Builtin_Sequence,
+    {&NodeFunction_Builtin_ReturnImplicit},                    // Builtin_ReturnImplicit,
 
     {},                                                        // Builtin_Reroute,
     {},                                                        // Builtin_PortalIn,

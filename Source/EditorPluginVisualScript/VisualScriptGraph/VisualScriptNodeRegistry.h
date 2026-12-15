@@ -87,7 +87,8 @@ public:
   struct NodeCreationTemplate
   {
     const plRTTI* m_pType = nullptr;
-    plStringView m_sTypeName;
+    // Palette entries borrow the label even as new reflected types grow the registry.
+    plHashedString m_sTypeName;
     plHashedString m_sCategory;
     plUInt32 m_uiPropertyValuesStart;
     plUInt32 m_uiPropertyValuesCount;
@@ -156,5 +157,4 @@ private:
 
   plDynamicArray<NodeCreationTemplate> m_NodeCreationTemplates;
   plDynamicArray<plVisualGraphNodeProperty> m_PropertyValues;
-  plSet<plString> m_PropertyNodeTypeNames;
 };

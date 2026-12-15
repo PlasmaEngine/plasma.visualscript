@@ -965,8 +965,21 @@ void plVisualScriptNodeManager::NodeEventsHandler(const plVisualGraphObjectManag
 
 void plVisualScriptNodeManager::StructureEventsHandler(const plDocumentObjectStructureEvent& e)
 {
-  if (e.m_EventType != plDocumentObjectStructureEvent::Type::AfterObjectAdded || IsNode(e.m_pObject) == false)
+  if (e.m_EventType != plDocumentObjectStructureEvent::Type::AfterObjectAdded)
     return;
+
+  if (IsNode(e.m_pObject) == false)
+  {
+    if (e.m_pNewParent != nullptr && IsNode(e.m_pNewParent))
+    {
+      auto pNodeDesc = plVisualScriptNodeRegistry::GetSingleton()->GetNodeDescForType(e.m_pNewParent->GetType());
+      if (pNodeDesc != nullptr && pNodeDesc->m_Type == plVisualScriptNodeDescription::Type::Builtin_Expression)
+      {
+        DeductNodeTypeAndAllPinTypes(e.m_pNewParent);
+      }
+    }
+    return;
+  }
 
   // While a document loads, a node's pin declaration children are added before the node itself is part of the
   // document, so the pins built at that point cannot resolve them. Now everything is in place: build them again.
@@ -974,6 +987,15 @@ void plVisualScriptNodeManager::StructureEventsHandler(const plDocumentObjectStr
   if (IsFunctionEntry(e.m_pObject) || IsSubGraphBoundary(e.m_pObject))
   {
     TryRecreatePins(e.m_pObject);
+  }
+  else
+  {
+    auto pNodeDesc = plVisualScriptNodeRegistry::GetSingleton()->GetNodeDescForType(e.m_pObject->GetType());
+    if (pNodeDesc != nullptr && pNodeDesc->m_Type == plVisualScriptNodeDescription::Type::Builtin_Expression)
+    {
+      TryRecreatePins(e.m_pObject);
+      DeductNodeTypeAndAllPinTypes(e.m_pObject);
+    }
   }
 }
 

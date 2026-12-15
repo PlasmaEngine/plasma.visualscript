@@ -101,6 +101,9 @@ struct PL_VISUALSCRIPTPLUGIN_DLL plVisualScriptNodeDescription
       Builtin_CallLibrary, // Calls a function of a visual script library resource, pushes a call frame
       Builtin_Return,      // Pops the current call frame and writes the function outputs
 
+      Builtin_Sequence,       // Runs its execution outputs one after the other, each to the end of its flow
+      Builtin_ReturnImplicit, // Where a function's flow ends: continues a pending Sequence of the same call frame, else returns like Builtin_Return
+
       Builtin_Reroute,         // Editor only
       Builtin_PortalIn,        // Editor only
       Builtin_PortalOut,       // Editor only
@@ -333,6 +336,17 @@ public:
 
   plUInt32 GetCallDepth() const { return m_CallStack.GetCount(); }
 
+  /// \brief Runs the first execution output of a Sequence node now and keeps the node, so that its later outputs run
+  /// once the flow of the one before ends (see ContinueSequence).
+  ExecResult StartSequence(const plVisualScriptGraphDescription::Node& sequenceNode);
+
+  /// \brief Where a flow ends: when a Sequence of the current call frame has outputs left, points the context at the
+  /// next one and returns true.
+  bool ContinueSequence();
+
+  /// \brief Forgets the pending Sequences of the current call frame: an explicit return leaves the function.
+  void DropSequencesOfFrame();
+
   /// The graph and node that run right now.
   const plVisualScriptGraphDescription* GetCurrentDesc() const { return m_pCurrentDesc; }
   plUInt32 GetCurrentNodeIndex() const { return m_uiCurrentNode; }
@@ -355,6 +369,15 @@ private:
     plUInt32 m_uiCallNodeIndex = 0;
   };
 
+  /// A Sequence node whose later outputs have not run yet.
+  struct PendingSequence
+  {
+    const plVisualScriptGraphDescription* m_pDesc = nullptr;
+    plUInt32 m_uiNodeIndex = 0;
+    plUInt32 m_uiNextOutput = 0;
+    plUInt32 m_uiCallDepth = 0;
+  };
+
   void UnwindCallStack();
   void StopCurrentCoroutine();
 
@@ -373,6 +396,7 @@ private:
   plScriptCoroutine* m_pCurrentCoroutine = nullptr;
 
   plHybridArray<CallFrame, 4> m_CallStack;
+  plHybridArray<PendingSequence, 2> m_PendingSequences;
   plHybridArray<plVariant, 2> m_ReturnValues;
 };
 

@@ -167,7 +167,8 @@ private:
   plResult AssignLocalVariables(AstNode* pEntryAstNode, plVisualScriptDataDescription& inout_localDataDesc);
   plResult CopyOutputsToInputs(AstNode* pEntryAstNode);
 
-  /// Functions always end in a Builtin_Return: every dangling execution output gets one that yields the declared default outputs.
+  /// Functions always end in a return: every dangling execution output gets a Builtin_ReturnImplicit that yields the
+  /// declared default outputs, or goes on with the next output of a Sequence that is still pending.
   plResult InsertImplicitReturn(AstNode* pEntryAstNode, const plDocumentObject* pEntryObject);
 
 public:
