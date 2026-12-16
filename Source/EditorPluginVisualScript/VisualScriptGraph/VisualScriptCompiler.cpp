@@ -903,10 +903,27 @@ plResult plVisualScriptCompiler::BuildInstanceDataMapping()
   {
     auto dataType = variable.m_TypeDecl.GetDataType();
 
-    PL_ASSERT_DEV(dataType == plVisualScriptDataType::Variant ||
-                    ((dataType == plVisualScriptDataType::GameObject || dataType == plVisualScriptDataType::Component) && variable.m_DefaultValue.IsValid() == false) ||
-                    dataType == plVisualScriptDataType::FromVariantType(variable.m_DefaultValue.GetType()),
-      "Data type mismatch");
+    const bool bTypeMatches = dataType == plVisualScriptDataType::Variant ||
+                              ((dataType == plVisualScriptDataType::GameObject || dataType == plVisualScriptDataType::Component) && variable.m_DefaultValue.IsValid() == false) ||
+                              dataType == plVisualScriptDataType::FromVariantType(variable.m_DefaultValue.GetType());
+
+    if (!bTypeMatches)
+    {
+      // The default is user data (a file edited by hand or by a tool, or a type changed after the default was set):
+      // convert it to the declared type, and report what can not be converted instead of asserting.
+      const plVariantType::Enum targetType = plVisualScriptDataType::GetVariantType(dataType);
+      plResult conversion = PL_FAILURE;
+      if (targetType != plVariantType::Invalid && variable.m_DefaultValue.CanConvertTo(targetType))
+      {
+        variable.m_DefaultValue = variable.m_DefaultValue.ConvertTo(targetType, &conversion);
+      }
+
+      if (conversion.Failed())
+      {
+        plLog::Error("The default value of the variable '{}' can not be converted to its type {}.", variable.m_sName, plVisualScriptDataType::GetName(dataType));
+        return PL_FAILURE;
+      }
+    }
 
     auto& offsetAndCount = m_Module.m_InstanceDataDesc.m_PerTypeInfo[dataType];
     plVisualScriptInstanceData instanceData;

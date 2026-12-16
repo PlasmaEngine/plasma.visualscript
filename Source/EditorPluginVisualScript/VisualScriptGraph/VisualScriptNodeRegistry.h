@@ -2,6 +2,7 @@
 
 #include <Core/Scripting/Bindings/ScriptBindingRegistry.h>
 #include <EditorFramework/IPC/EngineProcessConnection.h>
+#include <Foundation/Configuration/Plugin.h>
 #include <Foundation/Configuration/Singleton.h>
 #include <VisualScriptPlugin/Runtime/VisualScript.h>
 
@@ -103,6 +104,7 @@ public:
 private:
   void PhantomTypeRegistryEventHandler(const plPhantomRttiManagerEvent& e);
   void EngineProcessEventHandler(const plEditorEngineProcessConnection::Event& e);
+  void PluginEventHandler(const plPluginEvent& e);
   void FlushPendingBindingUpdates();
   bool RefreshBindingSnapshot();
   void UpdateNodeTypes();
@@ -151,6 +153,10 @@ private:
   plHashSet<const plRTTI*> m_ExposedTypes;
   plHashSet<const plRTTI*> m_TypesToUpdate;
   plSet<plString> m_PendingBindingTypes;
+  /// Every reflected type UpdateNodeType has seen, so types of plugins loaded later can be told apart.
+  plHashSet<const plRTTI*> m_SeenTypes;
+  /// A plugin was loaded since the last refresh: its native types never pass through the phantom type registry.
+  bool m_bPluginTypesPending = false;
   plScriptBindingSnapshot m_BindingSnapshot;
   plEventSubscriptionID m_IdleSubscription = 0;
   bool m_bBindingRefreshPending = false;
