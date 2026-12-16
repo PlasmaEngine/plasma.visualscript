@@ -300,6 +300,7 @@ plVisualScriptNodeRegistry::plVisualScriptNodeRegistry()
   plPhantomRttiManager::s_Events.AddEventHandler(plMakeDelegate(&plVisualScriptNodeRegistry::PhantomTypeRegistryEventHandler, this));
   plEditorEngineProcessConnection::s_Events.AddEventHandler(
     plMakeDelegate(&plVisualScriptNodeRegistry::EngineProcessEventHandler, this));
+  plPlugin::Events().AddEventHandler(plMakeDelegate(&plVisualScriptNodeRegistry::PluginEventHandler, this));
   m_IdleSubscription = plEditorApp::GetSingleton()->m_IdleEvent.AddEventHandler([this](plEditorApp*)
     { FlushPendingBindingUpdates(); });
 
@@ -312,6 +313,7 @@ plVisualScriptNodeRegistry::~plVisualScriptNodeRegistry()
     plEditorApp::GetSingleton()->m_IdleEvent.RemoveEventHandler(m_IdleSubscription);
   plEditorEngineProcessConnection::s_Events.RemoveEventHandler(
     plMakeDelegate(&plVisualScriptNodeRegistry::EngineProcessEventHandler, this));
+  plPlugin::Events().RemoveEventHandler(plMakeDelegate(&plVisualScriptNodeRegistry::PluginEventHandler, this));
   plPhantomRttiManager::s_Events.RemoveEventHandler(plMakeDelegate(&plVisualScriptNodeRegistry::PhantomTypeRegistryEventHandler, this));
 }
 
@@ -339,6 +341,17 @@ void plVisualScriptNodeRegistry::EngineProcessEventHandler(
   }
 }
 
+void plVisualScriptNodeRegistry::PluginEventHandler(const plPluginEvent& e)
+{
+  // A plugin loaded after this one (an editor plugin of a package, and the runtime plugins it links) registers its types
+  // natively, so no phantom type event announces them. Pick them up at the next flush, or they never get nodes.
+  if (e.m_EventType == plPluginEvent::AfterPluginChanges)
+  {
+    m_bPluginTypesPending = true;
+    m_bBindingRefreshPending = true;
+  }
+}
+
 void plVisualScriptNodeRegistry::FlushPendingBindingUpdates()
 {
   if (!m_bBindingRefreshPending)
@@ -350,6 +363,9 @@ void plVisualScriptNodeRegistry::FlushPendingBindingUpdates()
   pendingTypes.Swap(m_PendingBindingTypes);
   m_bBindingRefreshPending = false;
 
+  const bool bPluginTypes = m_bPluginTypesPending;
+  m_bPluginTypesPending = false;
+
   if (!RefreshBindingSnapshot())
     return;
 
@@ -357,11 +373,30 @@ void plVisualScriptNodeRegistry::FlushPendingBindingUpdates()
     "Visual Script refreshed one binding snapshot for {} reflected type change(s).",
     pendingTypes.GetCount());
 
+  if (bPluginTypes)
+  {
+    // the types of plugins loaded since the last refresh
+    plDynamicArray<const plScriptBindingTypeDesc*> types;
+    m_BindingSnapshot.GetTypesInReflectionOrder(types);
+    for (const plScriptBindingTypeDesc* pType : types)
+    {
+      if (!m_SeenTypes.Contains(pType->m_pRtti))
+        UpdateNodeType(pType->m_pRtti);
+    }
+  }
+
   for (const plString& sTypeName : pendingTypes)
   {
     if (const plRTTI* pRtti = plRTTI::FindTypeByName(sTypeName))
       UpdateNodeType(pRtti);
   }
+
+  for (const plRTTI* pRtti : m_TypesToUpdate)
+  {
+    if (m_ExposedTypes.Contains(pRtti) == false)
+      UpdateNodeType(pRtti, true);
+  }
+  m_TypesToUpdate.Clear();
 }
 
 const plVisualScriptNodeRegistry::NodeDesc* plVisualScriptNodeRegistry::GetNodeDescForType(
@@ -459,6 +494,8 @@ void plVisualScriptNodeRegistry::UpdateNodeType(const plRTTI* pRtti, bool bForce
   const plScriptBindingTypeDesc* pBindingType = m_BindingSnapshot.FindType(pRtti);
   if (pBindingType == nullptr)
     return;
+
+  m_SeenTypes.Insert(pRtti);
 
   if (pBindingType->m_bHidden || pBindingType->m_bExcludedFromScript)
     return;
