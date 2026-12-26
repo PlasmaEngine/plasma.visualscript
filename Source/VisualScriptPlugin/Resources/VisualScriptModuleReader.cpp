@@ -16,15 +16,30 @@ void plVisualScriptModuleData::Clear()
   m_pInstanceDataDesc.Clear();
   m_pInstanceDataMapping.Clear();
   m_Functions.Clear();
-  m_FunctionsByName.Clear();
+  m_pCallTargets.Clear();
   m_hLibraries.Clear();
-  m_LibraryDescs.Clear();
-  m_LibraryConstants.Clear();
+}
+
+void plVisualScriptModuleData::RegisterFunction(const Function& function)
+{
+  if (m_pCallTargets == nullptr)
+    m_pCallTargets = PL_SCRIPT_NEW(plVisualScriptCallTargets);
+
+  if (plVisualScriptNodeDescription::Type::IsFunctionEntry(function.m_Type))
+  {
+    plHashedString sName;
+    sName.Assign(function.m_sName);
+    m_pCallTargets->m_FunctionsByName.Insert(sName, function.m_pDesc);
+  }
+  else
+  {
+    function.m_pDesc->m_pCallTargets = m_pCallTargets;
+  }
 }
 
 const plSharedPtr<const plVisualScriptGraphDescription>* plVisualScriptModuleData::GetFunctionDesc(plTempHashedString sName) const
 {
-  return m_FunctionsByName.GetValue(sName);
+  return m_pCallTargets != nullptr ? m_pCallTargets->m_FunctionsByName.GetValue(sName) : nullptr;
 }
 
 // static
@@ -121,12 +136,7 @@ plResult plVisualScriptModuleReader::Read(plStreamReader& inout_stream, plVisual
 
         function.m_pDesc->GetWritableDebugInfo().m_sFunction = function.m_sName;
 
-        if (plVisualScriptNodeDescription::Type::IsFunctionEntry(function.m_Type))
-        {
-          plHashedString sName;
-          sName.Assign(function.m_sName);
-          out_module.m_FunctionsByName.Insert(sName, function.m_pDesc);
-        }
+        out_module.RegisterFunction(function);
       }
     }
 
@@ -210,8 +220,7 @@ plResult plVisualScriptModuleReader::ResolveCallSites(plVisualScriptModuleData& 
           userData.m_pConstantDataStorage = pConstants.Borrow();
 
           inout_module.m_hLibraries.PushBack(hLibrary);
-          inout_module.m_LibraryDescs.PushBack(pCalleeDesc);
-          inout_module.m_LibraryConstants.PushBack(pConstants);
+          inout_module.m_pCallTargets->m_Libraries.PushBack({pLibrary->GetCallTargets(), pConstants});
         }
 
         if (pCalleeDesc->IsFunction() == false)

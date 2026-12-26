@@ -127,7 +127,7 @@ plResourceLoadDesc plVisualScriptClassResource::UpdateContent(plStreamReader* pS
     }
     else if (plVisualScriptNodeDescription::Type::IsFunctionEntry(functionType))
     {
-      // Graph-internal function, only reachable through call nodes (see m_Module.m_FunctionsByName)
+      // Graph-internal function, only reachable through call nodes (see m_Module.GetFunctionDesc).
     }
     else
     {

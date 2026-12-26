@@ -26,15 +26,13 @@ struct PL_VISUALSCRIPTPLUGIN_DLL plVisualScriptModuleData
 
   plDynamicArray<Function> m_Functions;
 
-  /// \brief Graph-internal functions (FunctionEntry graphs) by name, filled by ResolveCallSites.
-  plHashTable<plHashedString, plSharedPtr<const plVisualScriptGraphDescription>> m_FunctionsByName;
+  plSharedPtr<plVisualScriptCallTargets> m_pCallTargets;
 
-  /// \brief Libraries referenced by call nodes, kept alive together with the descriptions and constant data taken from them.
+  /// Library resources may reload in place. The exact data used by this load lives in m_pCallTargets.
   plDynamicArray<plVisualScriptLibraryResourceHandle> m_hLibraries;
-  plDynamicArray<plSharedPtr<const plVisualScriptGraphDescription>> m_LibraryDescs;
-  plDynamicArray<plSharedPtr<plVisualScriptDataStorage>> m_LibraryConstants;
 
   void Clear();
+  void RegisterFunction(const Function& function);
 
   const plSharedPtr<const plVisualScriptGraphDescription>* GetFunctionDesc(plTempHashedString sName) const;
 };

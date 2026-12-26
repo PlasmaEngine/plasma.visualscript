@@ -5,6 +5,7 @@
 
 class plVisualScriptInstance;
 class plVisualScriptExecutionContext;
+struct plVisualScriptCallTargets;
 
 struct PL_VISUALSCRIPTPLUGIN_DLL plVisualScriptNodeDescription
 {
@@ -285,6 +286,25 @@ private:
   plBlob m_Storage;
 
   plSharedPtr<const plVisualScriptDataDescription> m_pLocalDataDesc;
+
+  // Entry graphs can outlive their resource in script RTTI and suspended execution contexts.
+  // Function graphs must never own this table since the table itself owns those graphs.
+  friend struct plVisualScriptModuleData;
+  plSharedPtr<const plVisualScriptCallTargets> m_pCallTargets;
+};
+
+/// The targets of the borrowed call-node pointers for one load of a class or library.
+/// Imported libraries retain their own targets, including nested library calls.
+struct plVisualScriptCallTargets : public plRefCounted
+{
+  struct Library
+  {
+    plSharedPtr<const plVisualScriptCallTargets> m_pTargets;
+    plSharedPtr<plVisualScriptDataStorage> m_pConstants;
+  };
+
+  plHashTable<plHashedString, plSharedPtr<const plVisualScriptGraphDescription>> m_FunctionsByName;
+  plDynamicArray<Library> m_Libraries;
 };
 
 
