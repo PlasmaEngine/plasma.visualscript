@@ -15,6 +15,7 @@ public:
 
   const plSharedPtr<const plVisualScriptGraphDescription>* GetFunctionDesc(plTempHashedString sName) const { return m_Module.GetFunctionDesc(sName); }
   const plSharedPtr<plVisualScriptDataStorage>& GetConstantDataStorage() const { return m_Module.m_pConstantDataStorage; }
+  plSharedPtr<const plVisualScriptCallTargets> GetCallTargets() const { return m_Module.m_pCallTargets; }
 
 private:
   virtual plResourceLoadDesc UnloadData(Unload WhatToUnload) override;
